@@ -77,7 +77,7 @@ jobs:
           # 2. Modernizar Android
           flutter create . --platforms=android --org com.bosslady.finance
 
-          # 3. Ajustar compileSdk a 36 y activar Desugaring para notificaciones y huella
+          # 3. Parchar build.gradle con desugar_jdk_libs real
           python3 - << 'EOF'
           import re, os
           path = "android/app/build.gradle"
@@ -88,20 +88,21 @@ jobs:
               # Subir SDK a 36
               txt = re.sub(r'compileSdk(Version)?\s*=?\s*([0-9]+|flutter\.[a-zA-Z]+)', 'compileSdkVersion 36', txt)
 
+              # Activar multidex
+              if 'multiDexEnabled' not in txt:
+                  txt = txt.replace('defaultConfig {', 'defaultConfig {\n        multiDexEnabled true')
+
               # Activar desugaring
-              if 'coreLibraryDesugaringEnabled' not in txt:
+              if 'coreLibraryDesugaringEnabled true' not in txt:
                   txt = txt.replace('compileOptions {', 'compileOptions {\n        coreLibraryDesugaringEnabled true')
 
-              # Agregar libreria desugaring
-              if 'coreLibraryDesugaring' not in txt:
-                  if 'dependencies {' in txt:
-                      txt = txt.replace('dependencies {', "dependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'")
-                  else:
-                      txt += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+              # Enchufar la libreria de desugaring
+              if 'desugar_jdk_libs' not in txt:
+                  txt += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
 
               with open(path, "w", encoding="utf-8") as f:
                   f.write(txt)
-              print("build.gradle parchado con compileSdk 36 y desugaring.")
+              print("build.gradle parchado con éxito y librería enchufada.")
           EOF
 
           flutter pub get
