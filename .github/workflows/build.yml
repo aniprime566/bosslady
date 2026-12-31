@@ -11,9 +11,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Descomprimir proyecto
+      - name: Descomprimir archivos
         run: |
-          find . -name "*.zip" -exec unzip -o {} \; || true
+          for f in $(find . -maxdepth 2 -type f); do
+            if unzip -t "$f" >/dev/null 2>&1; then
+              echo "Descomprimiendo $f..."
+              unzip -o "$f"
+            elif tar -tzf "$f" >/dev/null 2>&1; then
+              echo "Descomprimiendo tar.gz $f..."
+              tar -xzf "$f"
+            fi
+          done
 
       - name: Instalar Java
         uses: actions/setup-java@v4
@@ -28,14 +36,18 @@ jobs:
 
       - name: Compilar APK de Release
         run: |
-          PUBSPEC_PATH=$(find . -name "pubspec.yaml" | head -n 1)
-          DIR=$(dirname "$PUBSPEC_PATH")
-          cd "$DIR"
+          PUBSPEC_FILE=$(find . -name "pubspec.yaml" | head -n 1)
+          PROJECT_DIR=$(dirname "$PUBSPEC_FILE")
+          echo "Directorio del proyecto: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
           flutter pub get
-          flutter build apk --release
+          
+          MAIN_FILE=$(find . -name "main.dart" | head -n 1)
+          echo "main.dart está en: $MAIN_FILE"
+          flutter build apk --release -t "$MAIN_FILE"
 
       - name: Entregar archivo APK
         uses: actions/upload-artifact@v4
         with:
           name: BossLady-Finance-APK
-          path: "**/app-release.apk"
+          path: "**/build/app/outputs/flutter-apk/*.apk"
