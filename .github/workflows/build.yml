@@ -1,0 +1,41 @@
+name: Build BossLady APK
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Descomprimir proyecto
+        run: |
+          find . -name "*.zip" -exec unzip -o {} \; || true
+
+      - name: Instalar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Instalar Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Compilar APK de Release
+        run: |
+          PUBSPEC_PATH=$(find . -name "pubspec.yaml" | head -n 1)
+          DIR=$(dirname "$PUBSPEC_PATH")
+          cd "$DIR"
+          flutter pub get
+          flutter build apk --release
+
+      - name: Entregar archivo APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BossLady-Finance-APK
+          path: "**/app-release.apk"
