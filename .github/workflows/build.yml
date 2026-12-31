@@ -15,10 +15,8 @@ jobs:
         run: |
           for f in $(find . -maxdepth 2 -type f); do
             if unzip -t "$f" >/dev/null 2>&1; then
-              echo "Descomprimiendo zip $f..."
               unzip -o "$f"
             elif tar -tzf "$f" >/dev/null 2>&1; then
-              echo "Descomprimiendo tar $f..."
               tar -xzf "$f"
             fi
           done
@@ -34,23 +32,18 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Preparar y Compilar APK
+      - name: Reparar Android Moderno y Compilar
         run: |
           PUBSPEC_FILE=$(find . -name "pubspec.yaml" | head -n 1)
           PROJECT_DIR=$(dirname "$PUBSPEC_FILE")
-          echo "Directorio del proyecto: $PROJECT_DIR"
           cd "$PROJECT_DIR"
 
+          # 1. Crear main.dart si no existe
           python3 - << 'EOF'
           import os, re
-
-          # Verificar si ya existe main.dart
           if not os.path.exists("lib/main.dart"):
-              print("Creando lib/main.dart automáticamente...")
               app_class = "BossLadyApp"
               app_import = "app.dart"
-
-              # Buscar el nombre de la clase principal en lib/
               for root, dirs, files in os.walk("lib"):
                   for file in files:
                       if file.endswith(".dart"):
@@ -61,8 +54,6 @@ jobs:
                               app_class = m.group(1)
                               app_import = os.path.relpath(path, "lib").replace('\\', '/')
                               break
-
-              print(f"Usando widget principal: {app_class} desde {app_import}")
               
               main_code = f"""import 'package:flutter/material.dart';
           import 'package:path_provider/path_provider.dart';
@@ -82,9 +73,10 @@ jobs:
           """
               with open("lib/main.dart", "w", encoding="utf-8") as f:
                   f.write(main_code)
-              print("lib/main.dart creado con éxito.")
           EOF
 
+          # 2. Modernizar la carpeta Android para evitar el error v1 embedding
+          flutter create . --platforms=android --org com.bosslady.finance
           flutter pub get
           flutter build apk --release --no-tree-shake-icons
 
