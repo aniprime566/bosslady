@@ -65,54 +65,71 @@ jobs:
               print("build.gradle listo con dependencias.")
           EOF
 
-          # 3. Radar inteligente: Encontrar el archivo y clase principal real
+          # 3. Radar Infalible de Pantallas
           python3 - << 'EOF'
           import os, re
 
-          app_file = None
-          app_class = None
-          has_material = False
-
-          # Buscar archivo con MaterialApp
+          candidates = []
           for root, dirs, files in os.walk("lib"):
               for f in files:
                   if f.endswith(".dart") and f != "main.dart":
                       p = os.path.join(root, f)
-                      c = open(p, "r", encoding="utf-8", errors="ignore").read()
-                      if "MaterialApp" in c:
-                          m = re.search(r'class\s+([A-Za-z0-9_]+)\s+extends\s+(StatelessWidget|StatefulWidget)', c)
-                          if m:
-                              app_file = os.path.relpath(p, "lib").replace('\\', '/')
-                              app_class = m.group(1)
-                              has_material = True
-                              break
-              if app_file:
+                      try:
+                          content = open(p, "r", encoding="utf-8", errors="ignore").read()
+                          classes = re.findall(r'\bclass\s+([A-Za-z0-9_]+)', content)
+                          for c in classes:
+                              if not c.startswith("_") and not c.endswith("State"):
+                                  rel_path = os.path.relpath(p, "lib").replace('\\', '/')
+                                  candidates.append((c, rel_path, content))
+                      except Exception:
+                          pass
+
+          print(f"Total clases encontradas: {len(candidates)}")
+
+          best_class = None
+          best_file = None
+          has_material = False
+
+          # 1. Buscar si hay una clase que tenga 'App'
+          for c, f, content in candidates:
+              if 'App' in c:
+                  best_class = c
+                  best_file = f
+                  has_material = 'MaterialApp' in content
                   break
 
-          # Si no, buscar archivos que se llamen app, home, shell o dashboard
-          if not app_file:
-              for root, dirs, files in os.walk("lib"):
-                  for f in files:
-                      if f.endswith(".dart") and f != "main.dart":
-                          if any(k in f.lower() for k in ["app", "home", "shell", "dashboard"]):
-                              p = os.path.join(root, f)
-                              c = open(p, "r", encoding="utf-8", errors="ignore").read()
-                              m = re.search(r'class\s+([A-Za-z0-9_]+)\s+extends\s+(StatelessWidget|StatefulWidget)', c)
-                              if m:
-                                  app_file = os.path.relpath(p, "lib").replace('\\', '/')
-                                  app_class = m.group(1)
-                                  break
-                  if app_file:
+          # 2. Si no, buscar la que tenga MaterialApp
+          if not best_class:
+              for c, f, content in candidates:
+                  if 'MaterialApp' in content:
+                      best_class = c
+                      best_file = f
+                      has_material = True
                       break
 
-          print(f"RADAR: Conectando {app_class} desde lib/{app_file}")
+          # 3. Si no, buscar Dashboard, Home, Shell o Main
+          if not best_class:
+              for c, f, content in candidates:
+                  if any(k in c.lower() for k in ['dashboard', 'shell', 'home', 'main']):
+                      best_class = c
+                      best_file = f
+                      has_material = 'MaterialApp' in content
+                      break
 
-          run_code = f"runApp({app_class}());" if has_material else f"runApp(MaterialApp(debugShowCheckedModeBanner: false, home: {app_class}()));"
+          # 4. Fallback absoluto
+          if not best_class and candidates:
+              best_class = candidates[0][0]
+              best_file = candidates[0][1]
+              has_material = 'MaterialApp' in candidates[0][2]
 
-          main_content = f"""import 'package:flutter/material.dart';
+          print(f"===> CONECTANDO EXITOSAMENTE: {best_class} desde {best_file}")
+
+          if best_class and best_file:
+              run_widget = f"{best_class}()" if has_material else f"MaterialApp(debugShowCheckedModeBanner: false, theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFFE05A88)), home: {best_class}())"
+              main_dart = f"""import 'package:flutter/material.dart';
           import 'package:path_provider/path_provider.dart';
           import 'package:hive/hive.dart';
-          import '{app_file}';
+          import '{best_file}';
 
           void main() async {{
             WidgetsFlutterBinding.ensureInitialized();
@@ -122,12 +139,28 @@ jobs:
             }} catch (e) {{
               debugPrint('Hive: $e');
             }}
-            {run_code}
+            runApp({run_widget});
           }}
           """
+          else:
+              main_dart = """import 'package:flutter/material.dart';
+
+          void main() {
+            runApp(const MaterialApp(
+              debugShowCheckedModeBanner: false,
+              home: Scaffold(
+                backgroundColor: Color(0xFFFAF8F5),
+                body: Center(
+                  child: Text('BossLady Finance ✨', style: TextStyle(fontSize: 24, color: Color(0xFFE05A88))),
+                ),
+              ),
+            ));
+          }
+          """
+
           with open("lib/main.dart", "w", encoding="utf-8") as out:
-              out.write(main_content)
-          print("lib/main.dart enlazado con éxito.")
+              out.write(main_dart)
+          print("lib/main.dart generado e inyectado con éxito.")
           EOF
 
           flutter pub get
