@@ -32,13 +32,13 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Reparar Android Moderno y Compilar
+      - name: Configurar Android y Compilar APK
         run: |
           PUBSPEC_FILE=$(find . -name "pubspec.yaml" | head -n 1)
           PROJECT_DIR=$(dirname "$PUBSPEC_FILE")
           cd "$PROJECT_DIR"
 
-          # 1. Crear main.dart si no existe
+          # 1. Asegurar main.dart
           python3 - << 'EOF'
           import os, re
           if not os.path.exists("lib/main.dart"):
@@ -54,7 +54,6 @@ jobs:
                               app_class = m.group(1)
                               app_import = os.path.relpath(path, "lib").replace('\\', '/')
                               break
-              
               main_code = f"""import 'package:flutter/material.dart';
           import 'package:path_provider/path_provider.dart';
           import 'package:hive/hive.dart';
@@ -75,8 +74,36 @@ jobs:
                   f.write(main_code)
           EOF
 
-          # 2. Modernizar la carpeta Android para evitar el error v1 embedding
+          # 2. Modernizar Android
           flutter create . --platforms=android --org com.bosslady.finance
+
+          # 3. Ajustar compileSdk a 36 y activar Desugaring para notificaciones y huella
+          python3 - << 'EOF'
+          import re, os
+          path = "android/app/build.gradle"
+          if os.path.exists(path):
+              with open(path, "r", encoding="utf-8") as f:
+                  txt = f.read()
+
+              # Subir SDK a 36
+              txt = re.sub(r'compileSdk(Version)?\s*=?\s*([0-9]+|flutter\.[a-zA-Z]+)', 'compileSdkVersion 36', txt)
+
+              # Activar desugaring
+              if 'coreLibraryDesugaringEnabled' not in txt:
+                  txt = txt.replace('compileOptions {', 'compileOptions {\n        coreLibraryDesugaringEnabled true')
+
+              # Agregar libreria desugaring
+              if 'coreLibraryDesugaring' not in txt:
+                  if 'dependencies {' in txt:
+                      txt = txt.replace('dependencies {', "dependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'")
+                  else:
+                      txt += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(txt)
+              print("build.gradle parchado con compileSdk 36 y desugaring.")
+          EOF
+
           flutter pub get
           flutter build apk --release --no-tree-shake-icons
 
