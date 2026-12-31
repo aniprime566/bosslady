@@ -15,10 +15,10 @@ jobs:
         run: |
           for f in $(find . -maxdepth 2 -type f); do
             if unzip -t "$f" >/dev/null 2>&1; then
-              echo "Descomprimiendo $f..."
+              echo "Descomprimiendo zip $f..."
               unzip -o "$f"
             elif tar -tzf "$f" >/dev/null 2>&1; then
-              echo "Descomprimiendo tar.gz $f..."
+              echo "Descomprimiendo tar $f..."
               tar -xzf "$f"
             fi
           done
@@ -40,11 +40,40 @@ jobs:
           PROJECT_DIR=$(dirname "$PUBSPEC_FILE")
           echo "Directorio del proyecto: $PROJECT_DIR"
           cd "$PROJECT_DIR"
+
+          echo "=== ARCHIVOS ENCONTRADOS ==="
+          find lib/ -type f -name "*.dart" || true
+
           flutter pub get
-          
-          MAIN_FILE=$(find . -name "main.dart" | head -n 1)
-          echo "main.dart está en: $MAIN_FILE"
-          flutter build apk --release -t "$MAIN_FILE"
+
+          # Buscar el archivo que tiene void main()
+          TARGET=""
+          if [ -f "lib/main.dart" ]; then
+            TARGET="lib/main.dart"
+          elif grep -rl "void main" lib/ 2>/dev/null | head -n 1; then
+            TARGET=$(grep -rl "void main" lib/ | head -n 1)
+          elif [ -f "lib/app.dart" ]; then
+            if grep -q "void main" lib/app.dart; then
+              TARGET="lib/app.dart"
+            else
+              echo "Creando lib/main.dart puente hacia app.dart..."
+              APP_CLASS=$(grep -E "class .* extends (StatelessWidget|StatefulWidget)" lib/app.dart | head -n 1 | awk '{print $2}')
+              if [ -z "$APP_CLASS" ]; then APP_CLASS="BossLadyApp"; fi
+              cat << 'EOF' > lib/main.dart
+          import 'package:flutter/material.dart';
+          import 'app.dart';
+
+          void main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+            runApp(const BossLadyApp());
+          }
+          EOF
+              TARGET="lib/main.dart"
+            fi
+          fi
+
+          echo "===> Compilando con archivo: $TARGET"
+          flutter build apk --release -t "$TARGET"
 
       - name: Entregar archivo APK
         uses: actions/upload-artifact@v4
