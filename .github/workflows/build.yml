@@ -34,46 +34,59 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Compilar APK de Release
+      - name: Preparar y Compilar APK
         run: |
           PUBSPEC_FILE=$(find . -name "pubspec.yaml" | head -n 1)
           PROJECT_DIR=$(dirname "$PUBSPEC_FILE")
           echo "Directorio del proyecto: $PROJECT_DIR"
           cd "$PROJECT_DIR"
 
-          echo "=== ARCHIVOS ENCONTRADOS ==="
-          find lib/ -type f -name "*.dart" || true
+          python3 - << 'EOF'
+          import os, re
+
+          # Verificar si ya existe main.dart
+          if not os.path.exists("lib/main.dart"):
+              print("Creando lib/main.dart automáticamente...")
+              app_class = "BossLadyApp"
+              app_import = "app.dart"
+
+              # Buscar el nombre de la clase principal en lib/
+              for root, dirs, files in os.walk("lib"):
+                  for file in files:
+                      if file.endswith(".dart"):
+                          path = os.path.join(root, file)
+                          content = open(path, encoding="utf-8", errors="ignore").read()
+                          m = re.search(r'class\s+([A-Za-z0-9_]+App)\s+extends', content)
+                          if m:
+                              app_class = m.group(1)
+                              app_import = os.path.relpath(path, "lib").replace('\\', '/')
+                              break
+
+              print(f"Usando widget principal: {app_class} desde {app_import}")
+              
+              main_code = f"""import 'package:flutter/material.dart';
+          import 'package:path_provider/path_provider.dart';
+          import 'package:hive/hive.dart';
+          import '{app_import}';
+
+          void main() async {{
+            WidgetsFlutterBinding.ensureInitialized();
+            try {{
+              final dir = await getApplicationDocumentsDirectory();
+              Hive.init(dir.path);
+            }} catch (e) {{
+              debugPrint('Hive init: $e');
+            }}
+            runApp({app_class}());
+          }}
+          """
+              with open("lib/main.dart", "w", encoding="utf-8") as f:
+                  f.write(main_code)
+              print("lib/main.dart creado con éxito.")
+          EOF
 
           flutter pub get
-
-          # Buscar el archivo que tiene void main()
-          TARGET=""
-          if [ -f "lib/main.dart" ]; then
-            TARGET="lib/main.dart"
-          elif grep -rl "void main" lib/ 2>/dev/null | head -n 1; then
-            TARGET=$(grep -rl "void main" lib/ | head -n 1)
-          elif [ -f "lib/app.dart" ]; then
-            if grep -q "void main" lib/app.dart; then
-              TARGET="lib/app.dart"
-            else
-              echo "Creando lib/main.dart puente hacia app.dart..."
-              APP_CLASS=$(grep -E "class .* extends (StatelessWidget|StatefulWidget)" lib/app.dart | head -n 1 | awk '{print $2}')
-              if [ -z "$APP_CLASS" ]; then APP_CLASS="BossLadyApp"; fi
-              cat << 'EOF' > lib/main.dart
-          import 'package:flutter/material.dart';
-          import 'app.dart';
-
-          void main() async {
-            WidgetsFlutterBinding.ensureInitialized();
-            runApp(const BossLadyApp());
-          }
-          EOF
-              TARGET="lib/main.dart"
-            fi
-          fi
-
-          echo "===> Compilando con archivo: $TARGET"
-          flutter build apk --release -t "$TARGET"
+          flutter build apk --release --no-tree-shake-icons
 
       - name: Entregar archivo APK
         uses: actions/upload-artifact@v4
